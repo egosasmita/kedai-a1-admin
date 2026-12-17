@@ -10,26 +10,26 @@ use Illuminate\Support\Str;
 class MenuSeeder extends Seeder
 {
     /**
-     * @var array<string, list<array{name: string, price: int}>>
+     * @var array<string, list<array{name: string, price: int, cost_price: int}>>
      */
     private const MENUS = [
         'KOPI' => [
-            ['name' => 'Americano', 'price' => 13000],
-            ['name' => 'Matcha Milk', 'price' => 15000],
-            ['name' => 'Hazelnut Latte', 'price' => 15000],
+            ['name' => 'Americano', 'price' => 13000, 'cost_price' => 4440],
+            ['name' => 'Matcha Milk', 'price' => 15000, 'cost_price' => 10600],
+            ['name' => 'Hazelnut Latte', 'price' => 15000, 'cost_price' => 8340],
         ],
         'MAKANAN' => [
-            ['name' => 'Nasi Katsu Mentai', 'price' => 13000],
-            ['name' => 'Mie Goreng Spesial', 'price' => 12000],
+            ['name' => 'Nasi Katsu Mentai', 'price' => 13000, 'cost_price' => 12450],
+            ['name' => 'Mie Goreng Spesial', 'price' => 12000, 'cost_price' => 5360],
         ],
         'SNACK' => [
-            ['name' => 'Pisang Choco', 'price' => 10000],
-            ['name' => 'Cireng', 'price' => 10000],
-            ['name' => 'French Fries', 'price' => 12000],
+            ['name' => 'Pisang Choco', 'price' => 10000, 'cost_price' => 6150],
+            ['name' => 'Cireng', 'price' => 10000, 'cost_price' => 5360],
+            ['name' => 'French Fries', 'price' => 12000, 'cost_price' => 4860],
         ],
         'NON KOPI' => [
-            ['name' => 'Matcha', 'price' => 15000],
-            ['name' => 'Mineral', 'price' => 5000],
+            ['name' => 'Matcha', 'price' => 15000, 'cost_price' => 6200],
+            ['name' => 'Mineral', 'price' => 5000, 'cost_price' => 2500],
         ],
     ];
 
@@ -45,6 +45,7 @@ class MenuSeeder extends Seeder
                         'category_id' => $category->id,
                         'name' => $menu['name'],
                         'description' => '',
+                        'cost_price' => $menu['cost_price'],
                         'price' => $menu['price'],
                         'is_available' => true,
                         'is_featured' => false,

@@ -57,7 +57,7 @@
             @else
                 <div class="menu-table-scroll">
                     <table class="menu-table ops-table attendance-table">
-                        <thead><tr><th>KARYAWAN</th><th>MASUK</th><th>KELUAR</th><th>DURASI</th><th>STATUS</th></tr></thead>
+                        <thead><tr><th>KARYAWAN</th><th>MASUK</th><th>KELUAR</th><th>DURASI</th><th>STATUS</th><th>BUKTI ABSENSI</th></tr></thead>
                         <tbody>
                         @foreach ($employees as $employee)
                             @php
@@ -72,15 +72,87 @@
                                 <td>{{ $employee->check_out_at ? \Illuminate\Support\Carbon::parse($employee->check_out_at)->format('H:i') : '—' }}</td>
                                 <td>{{ $duration !== null ? floor($duration / 60).'j '.($duration % 60).'m' : '—' }}</td>
                                 <td><span class="ops-badge is-{{ $status }}">{{ ['present' => 'Hadir', 'late' => 'Terlambat', 'leave' => 'Cuti', 'absent' => 'Tidak hadir', 'unrecorded' => 'Belum hadir'][$status] ?? $status }}</span>@if ($employee->late_minutes > 0)<small class="ops-block">{{ $employee->late_minutes }} menit</small>@endif</td>
+                                <td>
+                                    @if ($employee->attendance_id && ($employee->check_in_photo_path || $employee->check_out_photo_path || $employee->check_in_latitude !== null || $employee->check_out_latitude !== null))
+                                        <button class="button button-light attendance-proof-open" type="button" data-dialog-open="attendance-proof-dialog-{{ $employee->attendance_id }}">Lihat bukti</button>
+                                    @else
+                                        <span class="attendance-proof-missing">Belum tersedia</span>
+                                    @endif
+                                </td>
                             </tr>
                         @endforeach
                         </tbody>
                     </table>
                 </div>
+                @foreach ($employees as $employee)
+                    @if ($employee->attendance_id && ($employee->check_in_photo_path || $employee->check_out_photo_path || $employee->check_in_latitude !== null || $employee->check_out_latitude !== null))
+                        <dialog class="ops-dialog attendance-proof-dialog" id="attendance-proof-dialog-{{ $employee->attendance_id }}" aria-labelledby="attendance-proof-title-{{ $employee->attendance_id }}">
+                            <section class="dashboard-card attendance-proof-dialog-card">
+                                <div class="menu-editor-heading">
+                                    <div>
+                                        <h2 id="attendance-proof-title-{{ $employee->attendance_id }}">Bukti absensi · {{ $employee->name }}</h2>
+                                        <p>{{ \Illuminate\Support\Carbon::parse($date)->locale('id')->translatedFormat('j F Y') }}</p>
+                                    </div>
+                                    <button class="editor-close" type="button" data-dialog-close aria-label="Tutup bukti absensi">×</button>
+                                </div>
+                                <div class="attendance-proof-dialog-content">
+                                    @foreach ([
+                                        'Masuk' => [
+                                            'type' => 'check-in',
+                                            'photo' => $employee->check_in_photo_path,
+                                            'latitude' => $employee->check_in_latitude,
+                                            'longitude' => $employee->check_in_longitude,
+                                            'accuracy' => $employee->check_in_location_accuracy,
+                                        ],
+                                        'Pulang' => [
+                                            'type' => 'check-out',
+                                            'photo' => $employee->check_out_photo_path,
+                                            'latitude' => $employee->check_out_latitude,
+                                            'longitude' => $employee->check_out_longitude,
+                                            'accuracy' => $employee->check_out_location_accuracy,
+                                        ],
+                                    ] as $label => $proof)
+                                        <article class="attendance-proof-section">
+                                            <h3>Absen {{ strtolower($label) }}</h3>
+                                            <div class="attendance-proof-photo-wrap">
+                                                @if ($proof['photo'])
+                                                    <img class="attendance-proof-photo" src="{{ route('admin.attendance.proof', ['attendance' => $employee->attendance_id, 'type' => $proof['type']]) }}" alt="Foto absen {{ strtolower($label) }} {{ $employee->name }}" loading="lazy">
+                                                @else
+                                                    <p class="attendance-proof-empty">Foto tidak tersedia</p>
+                                                @endif
+                                            </div>
+                                            <div class="attendance-proof-location">
+                                                @if ($proof['latitude'] !== null && $proof['longitude'] !== null)
+                                                    <p><strong>Koordinat</strong><br>{{ number_format((float) $proof['latitude'], 6, '.', '') }}, {{ number_format((float) $proof['longitude'], 6, '.', '') }}</p>
+                                                    @if ($proof['accuracy'] !== null)
+                                                        <p>Akurasi perangkat ±{{ number_format((float) $proof['accuracy'], 0, ',', '.') }} m</p>
+                                                    @endif
+                                                    <a class="button button-light" href="https://www.google.com/maps/search/?api=1&amp;query={{ $proof['latitude'] }},{{ $proof['longitude'] }}" target="_blank" rel="noopener noreferrer">Buka di Google Maps</a>
+                                                @else
+                                                    <p class="attendance-proof-empty">Lokasi tidak tersedia</p>
+                                                @endif
+                                            </div>
+                                        </article>
+                                    @endforeach
+                                </div>
+                            </section>
+                        </dialog>
+                    @endif
+                @endforeach
             @endif
     </section>
     <section class="dashboard-card ops-month-card ops-full-width-card">
-            <div class="card-heading"><div><h2>Rekap bulanan</h2><p>{{ $date->locale('id')->translatedFormat('F Y') }} · seluruh tim</p></div></div>
+            <div class="card-heading attendance-month-heading">
+                <div><h2>Rekap bulanan</h2><p>{{ \Illuminate\Support\Carbon::createFromFormat('Y-m', $month)->locale('id')->translatedFormat('F Y') }} · seluruh tim</p></div>
+                <form class="attendance-export-form" method="GET" action="{{ route('admin.attendance.index') }}">
+                    <input type="hidden" name="date" value="{{ $date->toDateString() }}">
+                    @if (request('shift'))<input type="hidden" name="shift" value="{{ request('shift') }}">@endif
+                    <label class="sr-only" for="attendance-report-month">Bulan rekap absensi</label>
+                    <input id="attendance-report-month" type="month" name="month" value="{{ $month }}">
+                    <button class="filter-submit" type="submit">Tampilkan</button>
+                    <button class="button button-primary" type="submit" formaction="{{ route('admin.attendance.export') }}">Export CSV</button>
+                </form>
+            </div>
             @php
                 $denominator = max(1, (int) $monthSummary->recorded);
                 $monthlyRate = $monthSummary->recorded > 0

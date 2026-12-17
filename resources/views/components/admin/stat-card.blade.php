@@ -3,10 +3,9 @@
     'value',
     'detail',
     'icon' => 'grid',
-    'dark' => false,
 ])
 
-<article {{ $attributes->class(['stat-card', 'stat-card-dark' => $dark]) }}>
+<article {{ $attributes->class(['stat-card']) }}>
     <div class="stat-topline">
         <span>{{ $label }}</span>
         <span class="stat-icon" aria-hidden="true">

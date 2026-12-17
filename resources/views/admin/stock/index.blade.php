@@ -25,8 +25,9 @@
             <button class="filter-submit" type="submit">Terapkan</button>
         </form>
         <div class="ops-toolbar-actions">
+            <a class="button button-primary" href="{{ route('admin.stock.report') }}">Rekap stok</a>
             <details class="ops-popover">
-                <summary class="button button-light">+ Bahan baku</summary>
+                <summary class="button button-primary">+ Bahan baku</summary>
                 <form class="ops-form" action="{{ route('admin.stock.items.store') }}" method="POST">
                     @csrf
                     <h3>Tambah bahan baku</h3>
@@ -39,7 +40,7 @@
                         <label class="menu-form-field"><span>Stok awal</span><input type="number" name="quantity" value="{{ old('quantity', 0) }}" min="0" step="0.001" required>@error('quantity')<small class="field-error">{{ $message }}</small>@enderror</label>
                         <label class="menu-form-field"><span>Batas minimum</span><input type="number" name="minimum_quantity" value="{{ old('minimum_quantity', 0) }}" min="0" step="0.001" required>@error('minimum_quantity')<small class="field-error">{{ $message }}</small>@enderror</label>
                     </div>
-                    <label class="menu-form-field"><span>Biaya per satuan (Rp)</span><input type="number" name="unit_cost" value="{{ old('unit_cost', 0) }}" min="0" step="0.01" required>@error('unit_cost')<small class="field-error">{{ $message }}</small>@enderror</label>
+                    <label class="menu-form-field"><span>Biaya per satuan (Rp)</span><input type="text" name="unit_cost" value="{{ old('unit_cost', 0) }}" inputmode="decimal" data-money-input data-money-decimals="2" required>@error('unit_cost')<small class="field-error">{{ $message }}</small>@enderror</label>
                     <button class="button button-primary menu-save-button" type="submit">Simpan bahan</button>
                 </form>
             </details>
@@ -54,20 +55,13 @@
                         <label class="menu-form-field"><span>Jumlah</span><input type="number" name="quantity" value="{{ old('quantity') }}" min="0.001" step="0.001" required>@error('quantity')<small class="field-error">{{ $message }}</small>@enderror</label>
                     </div>
                     <p class="ops-help">Untuk penyesuaian, masukkan jumlah stok akhir yang benar.</p>
-                    <label class="menu-form-field"><span>Biaya per satuan baru (opsional)</span><input type="number" name="unit_cost" value="{{ old('unit_cost') }}" min="0" step="0.01"></label>
+                    <label class="menu-form-field"><span>Biaya per satuan baru (opsional)</span><input type="text" name="unit_cost" value="{{ old('unit_cost') }}" inputmode="decimal" data-money-input data-money-decimals="2"></label>
                     <label class="menu-form-field"><span>Referensi</span><input name="reference" value="{{ old('reference') }}" placeholder="Nomor nota atau pemakaian" maxlength="100"></label>
                     <label class="menu-form-field"><span>Catatan</span><textarea name="notes" maxlength="2000">{{ old('notes') }}</textarea></label>
                     <button class="button button-primary menu-save-button" type="submit">Simpan transaksi</button>
                 </form>
             </details>
         </div>
-    </section>
-
-    <section class="stats-grid ops-stats" aria-label="Ringkasan persediaan">
-        <article class="stat-card"><div class="stat-topline"><span>Total bahan baku</span><span class="stat-icon">◈</span></div><div class="stat-bottomline"><strong>{{ number_format($itemCount, 0, ',', '.') }}</strong><span>item aktif</span></div></article>
-        <article class="stat-card"><div class="stat-topline"><span>Nilai persediaan</span><span class="stat-icon">Rp</span></div><div class="stat-bottomline"><strong>Rp {{ number_format((float) $stockValue, 0, ',', '.') }}</strong><span>berdasarkan biaya satuan</span></div></article>
-        <article class="stat-card"><div class="stat-topline"><span>Stok aman</span><span class="stat-icon">✓</span></div><div class="stat-bottomline"><strong>{{ number_format($safeStockCount, 0, ',', '.') }}</strong><span>dari {{ $itemCount }} bahan</span></div></article>
-        <article class="stat-card stat-card-dark"><div class="stat-topline"><span>Perlu restok</span><span class="stat-icon">!</span></div><div class="stat-bottomline"><strong>{{ number_format($lowStockCount, 0, ',', '.') }}</strong><span>di bawah batas minimum</span></div></article>
     </section>
 
     <section class="dashboard-card ops-table-card">

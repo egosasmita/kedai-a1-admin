@@ -13,6 +13,7 @@ class Menu extends Model
         'name',
         'slug',
         'description',
+        'cost_price',
         'price',
         'image_url',
         'is_available',
@@ -25,6 +26,7 @@ class Menu extends Model
     protected $casts = [
         'is_available' => 'boolean',
         'is_featured' => 'boolean',
+        'cost_price' => 'decimal:2',
         'discount_price' => 'decimal:2',
         'discount_end_time' => 'datetime',
     ];

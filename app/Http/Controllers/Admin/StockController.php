@@ -61,11 +61,70 @@ class StockController extends Controller
         return view('admin.stock.index', [
             'items' => $items,
             'transactions' => $transactions,
-            'itemCount' => (clone $itemQuery)->count(),
-            'lowStockCount' => (clone $itemQuery)->whereColumn('quantity', '<=', 'minimum_quantity')->count(),
-            'safeStockCount' => (clone $itemQuery)->whereColumn('quantity', '>', 'minimum_quantity')->count(),
-            'stockValue' => (clone $itemQuery)->selectRaw('COALESCE(SUM(quantity * unit_cost), 0) as total')->value('total'),
             'stockOptions' => (clone $itemQuery)->orderBy('name')->get(['id', 'name', 'unit', 'quantity']),
+        ]);
+    }
+
+    public function report(Request $request): View
+    {
+        $request->merge([
+            'start_date' => $request->input('start_date', today()->startOfMonth()->toDateString()),
+            'end_date' => $request->input('end_date', today()->toDateString()),
+        ]);
+
+        $filters = $request->validate([
+            'start_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:end_date'],
+            'end_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:start_date'],
+            'stock_item_id' => ['nullable', 'integer', 'exists:stock_items,id'],
+        ]);
+
+        $itemsQuery = DB::table('stock_items')
+            ->where('is_active', true)
+            ->when($filters['stock_item_id'] ?? null, fn (Builder $query, int $itemId) => $query->where('id', $itemId));
+        $inventory = (clone $itemsQuery)->orderBy('name')->get();
+        $inventorySummary = (clone $itemsQuery)
+            ->selectRaw('
+                COUNT(*) as item_count,
+                COALESCE(SUM(quantity * unit_cost), 0) as inventory_value,
+                COALESCE(SUM(CASE WHEN quantity <= 0 THEN 1 ELSE 0 END), 0) as empty_count,
+                COALESCE(SUM(CASE WHEN quantity > 0 AND quantity <= minimum_quantity THEN 1 ELSE 0 END), 0) as low_count
+            ')
+            ->first();
+
+        $movementQuery = DB::table('stock_transactions')
+            ->whereBetween('occurred_at', [
+                $filters['start_date'].' 00:00:00',
+                $filters['end_date'].' 23:59:59',
+            ])
+            ->when($filters['stock_item_id'] ?? null, fn (Builder $query, int $itemId) => $query->where('stock_item_id', $itemId));
+        $movementSummary = (clone $movementQuery)
+            ->selectRaw("
+                COUNT(*) as transaction_count,
+                COALESCE(SUM(CASE WHEN type = 'in' THEN 1 ELSE 0 END), 0) as in_count,
+                COALESCE(SUM(CASE WHEN type = 'out' THEN 1 ELSE 0 END), 0) as out_count
+            ")
+            ->first();
+        $transactions = (clone $movementQuery)
+            ->join('stock_items', 'stock_items.id', '=', 'stock_transactions.stock_item_id')
+            ->leftJoin('users', 'users.id', '=', 'stock_transactions.recorded_by')
+            ->select([
+                'stock_transactions.*',
+                'stock_items.name as item_name',
+                'stock_items.unit',
+                'users.name as recorder_name',
+            ])
+            ->orderByDesc('stock_transactions.occurred_at')
+            ->orderByDesc('stock_transactions.id')
+            ->paginate(20)
+            ->withQueryString();
+
+        return view('admin.stock.report', [
+            'filters' => $filters,
+            'inventory' => $inventory,
+            'inventorySummary' => $inventorySummary,
+            'movementSummary' => $movementSummary,
+            'transactions' => $transactions,
+            'stockOptions' => DB::table('stock_items')->where('is_active', true)->orderBy('name')->get(['id', 'name']),
         ]);
     }
 

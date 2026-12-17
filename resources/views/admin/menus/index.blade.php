@@ -61,15 +61,14 @@
                 </div>
             @else
                 <div class="menu-table-scroll">
-                    <table class="menu-table">
+                    <table class="menu-table ops-table menu-admin-table">
                         <thead>
                             <tr>
                                 <th scope="col">MENU</th>
                                 <th scope="col">KATEGORI</th>
                                 <th scope="col">HARGA</th>
                                 <th scope="col">STATUS</th>
-                                <th scope="col">TAG</th>
-                                <th scope="col"><span class="sr-only">Aksi</span></th>
+                                <th scope="col">AKSI</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -107,9 +106,8 @@
                                             <i></i>{{ $menu->is_available ? 'Tersedia' : 'Habis' }}
                                         </span>
                                     </td>
-                                    <td>{{ $menu->tag ?: '—' }}</td>
                                     <td>
-                                        <a class="menu-row-action" href="{{ route('admin.menus.edit', $menu) }}" aria-label="Edit {{ $menu->name }}">···</a>
+                                        <a class="button button-light" href="{{ route('admin.menus.edit', $menu) }}">Edit</a>
                                     </td>
                                 </tr>
                             @endforeach
@@ -173,34 +171,40 @@
                         @error('name') <small class="field-error">{{ $message }}</small> @enderror
                     </label>
 
+                    <label class="menu-form-field">
+                        <span>KATEGORI <b>*</b></span>
+                        <select name="category_id" required>
+                            <option value="">Pilih kategori</option>
+                            @foreach ($categories as $category)
+                                <option value="{{ $category->id }}" @selected((string) old('category_id', $editingMenu?->category_id) === (string) $category->id)>{{ $category->name }}</option>
+                            @endforeach
+                        </select>
+                        @error('category_id') <small class="field-error">{{ $message }}</small> @enderror
+                    </label>
+
                     <div class="menu-form-row">
                         <label class="menu-form-field">
-                            <span>KATEGORI <b>*</b></span>
-                            <select name="category_id" required>
-                                <option value="">Pilih kategori</option>
-                                @foreach ($categories as $category)
-                                    <option value="{{ $category->id }}" @selected((string) old('category_id', $editingMenu?->category_id) === (string) $category->id)>{{ $category->name }}</option>
-                                @endforeach
-                            </select>
-                            @error('category_id') <small class="field-error">{{ $message }}</small> @enderror
+                            <span>HARGA MODAL / HPP (RP) <b>*</b></span>
+                            <input type="text" name="cost_price" value="{{ old('cost_price', $editingMenu?->cost_price) }}" inputmode="decimal" data-money-input data-money-decimals="2" data-cost-price placeholder="15.000" required>
+                            @error('cost_price') <small class="field-error">{{ $message }}</small> @enderror
                         </label>
                         <label class="menu-form-field">
-                            <span>TAG</span>
-                            <input type="text" name="tag" value="{{ old('tag', $editingMenu?->tag) }}" maxlength="50" placeholder="Contoh: MINUMAN">
-                            @error('tag') <small class="field-error">{{ $message }}</small> @enderror
+                            <span>HARGA JUAL (RP) <b>*</b></span>
+                            <input type="text" name="price" value="{{ old('price', $editingMenu?->price) }}" inputmode="decimal" data-money-input data-money-decimals="2" data-sale-price placeholder="28.000" required>
+                            @error('price') <small class="field-error">{{ $message }}</small> @enderror
                         </label>
                     </div>
 
                     <div class="menu-form-row">
                         <label class="menu-form-field">
-                            <span>HARGA NORMAL (RP) <b>*</b></span>
-                            <input type="number" name="price" value="{{ old('price', $editingMenu?->price) }}" min="1" max="9999999999.99" step="0.01" placeholder="28000" required>
-                            @error('price') <small class="field-error">{{ $message }}</small> @enderror
+                            <span>HARGA DISKON (RP)</span>
+                            <input type="text" name="discount_price" value="{{ old('discount_price', $editingMenu?->discount_price) }}" inputmode="decimal" data-money-input data-money-decimals="2" placeholder="Opsional">
+                            @error('discount_price') <small class="field-error">{{ $message }}</small> @enderror
                         </label>
                         <label class="menu-form-field">
-                            <span>HARGA DISKON (RP)</span>
-                            <input type="number" name="discount_price" value="{{ old('discount_price', $editingMenu?->discount_price) }}" min="1" step="0.01" placeholder="Opsional">
-                            @error('discount_price') <small class="field-error">{{ $message }}</small> @enderror
+                            <span>KEUNTUNGAN (RP)</span>
+                            <input type="text" value="" data-menu-profit readonly aria-live="polite" placeholder="Otomatis dihitung">
+                            <small class="menu-field-hint">Harga jual dikurangi HPP.</small>
                         </label>
                     </div>
 

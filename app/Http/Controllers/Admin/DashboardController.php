@@ -4,9 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Menu;
-use App\Models\User;
 use Carbon\Carbon;
-use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -25,34 +23,65 @@ class DashboardController extends Controller
         $today = today();
         $weekStart = $today->copy()->subDays(6);
 
-        $employeeQuery = User::query()
-            ->where('users.is_admin', false)
+        $employeeSummary = DB::table('users')
             ->leftJoin('employee_profiles', 'employee_profiles.user_id', '=', 'users.id')
-            ->where(function (EloquentBuilder $query): void {
-                $query->whereNull('employee_profiles.id')
-                    ->orWhere('employee_profiles.employment_status', 'active');
-            });
-
-        $employeeCount = (clone $employeeQuery)->count();
+            ->where('users.is_admin', false)
+            ->selectRaw("
+                COUNT(*) as total,
+                COALESCE(SUM(CASE WHEN employee_profiles.id IS NULL OR employee_profiles.employment_status = 'active' THEN 1 ELSE 0 END), 0) as active,
+                COALESCE(SUM(CASE WHEN employee_profiles.employment_status = 'inactive' THEN 1 ELSE 0 END), 0) as inactive,
+                COALESCE(SUM(CASE WHEN employee_profiles.employment_status = 'resigned' THEN 1 ELSE 0 END), 0) as resigned
+            ")
+            ->first();
+        $employeeCount = (int) $employeeSummary->active;
         $menuCount = Menu::count();
         $availableMenuCount = Menu::where('is_available', true)->count();
 
-        $todayAttendance = DB::table('attendances')
-            ->whereDate('attendance_date', $today)
-            ->whereIn('status', ['present', 'late'])
-            ->distinct('user_id')
-            ->count('user_id');
+        $todayAttendance = $this->activeEmployeeAttendances()
+            ->whereDate('attendances.attendance_date', $today)
+            ->whereIn('attendances.status', ['present', 'late'])
+            ->distinct('attendances.user_id')
+            ->count('attendances.user_id');
 
-        $lowStockCount = DB::table('stock_items')
+        $stockSummary = DB::table('stock_items')
             ->where('is_active', true)
-            ->whereColumn('quantity', '<=', 'minimum_quantity')
-            ->count();
+            ->selectRaw('
+                COUNT(*) as item_count,
+                COALESCE(SUM(quantity * unit_cost), 0) as stock_value,
+                COALESCE(SUM(CASE WHEN quantity > minimum_quantity THEN 1 ELSE 0 END), 0) as safe_stock_count,
+                COALESCE(SUM(CASE WHEN quantity <= minimum_quantity THEN 1 ELSE 0 END), 0) as low_stock_count
+            ')
+            ->first();
+        $lowStockCount = (int) $stockSummary->low_stock_count;
 
-        $weeklyAttendance = DB::table('attendances')
-            ->selectRaw('attendance_date, COUNT(DISTINCT user_id) as present_count')
-            ->whereBetween('attendance_date', [$weekStart->toDateString(), $today->toDateString()])
-            ->whereIn('status', ['present', 'late'])
-            ->groupBy('attendance_date')
+        $payrollMonth = $today->copy()->startOfMonth();
+        $payrollPeriod = DB::table('payroll_periods')
+            ->where('starts_on', $payrollMonth->toDateString())
+            ->where('ends_on', $payrollMonth->copy()->endOfMonth()->toDateString())
+            ->first();
+        $payrollQuery = DB::table('payrolls');
+        if ($payrollPeriod === null) {
+            $payrollQuery->whereRaw('1 = 0');
+        } else {
+            $payrollQuery->where('payroll_period_id', $payrollPeriod->id);
+        }
+        $payrollSummary = $payrollQuery
+            ->selectRaw('
+                COUNT(*) as employee_count,
+                COALESCE(SUM(CASE WHEN status = \'paid\' THEN 1 ELSE 0 END), 0) as paid_count,
+                COALESCE(SUM(CASE WHEN status != \'paid\' THEN 1 ELSE 0 END), 0) as pending_count,
+                COALESCE(SUM(net_pay), 0) as net_total,
+                COALESCE(SUM(base_salary), 0) as base_total,
+                COALESCE(SUM(COALESCE(overtime_amount, 0) + COALESCE(allowances, 0) + COALESCE(bonus, 0)), 0) as additions_total,
+                COALESCE(SUM(deductions), 0) as deductions_total
+            ')
+            ->first();
+
+        $weeklyAttendance = $this->activeEmployeeAttendances()
+            ->selectRaw('attendances.attendance_date, COUNT(DISTINCT attendances.user_id) as present_count')
+            ->whereBetween('attendances.attendance_date', [$weekStart->toDateString(), $today->toDateString()])
+            ->whereIn('attendances.status', ['present', 'late'])
+            ->groupBy('attendances.attendance_date')
             ->pluck('present_count', 'attendance_date');
 
         $attendanceDays = collect(range(0, 6))->map(function (int $daysAgo) use ($today, $weeklyAttendance, $employeeCount): array {
@@ -61,79 +90,28 @@ class DashboardController extends Controller
 
             return [
                 'date' => $date,
-                'label' => $date->locale('id')->translatedFormat('D'),
+                'label' => $date->locale('id')->translatedFormat('D j'),
                 'present' => $presentCount,
                 'rate' => $employeeCount > 0 ? min(100, (int) round(($presentCount / $employeeCount) * 100)) : 0,
             ];
         });
 
-        $attendanceAverage = $attendanceDays->avg('rate');
-
-        $previousStart = $weekStart->copy()->subDays(7);
-        $previousAttendanceDays = DB::table('attendances')
-            ->selectRaw('attendance_date, COUNT(DISTINCT user_id) as present_count')
-            ->whereBetween('attendance_date', [$previousStart->toDateString(), $weekStart->copy()->subDay()->toDateString()])
-            ->whereIn('status', ['present', 'late'])
-            ->groupBy('attendance_date')
-            ->pluck('present_count', 'attendance_date');
-        $previousAverage = $employeeCount > 0
-            ? collect(range(0, 6))
-                ->map(fn (int $daysAgo): int => min(100, (int) round(((int) $previousAttendanceDays->get($previousStart->copy()->addDays($daysAgo)->toDateString(), 0) / $employeeCount) * 100)))
-                ->avg()
-            : 0;
-        $attendanceChange = $attendanceAverage - $previousAverage;
-
-        $attendancePoints = $attendanceDays->map(function (array $day, int $index): array {
-            $x = 12 + ($index * 79.67);
-            $y = 150 - ($day['rate'] * 1.2);
-
-            return [...$day, 'x' => round($x, 2), 'y' => round($y, 2)];
-        });
-        $attendancePath = $attendancePoints
-            ->map(fn (array $point, int $index): string => ($index === 0 ? 'M' : 'L').$point['x'].' '.$point['y'])
-            ->implode(' ');
-
-        $stockItems = DB::table('stock_items')
-            ->where('is_active', true)
-            ->orderByRaw('CASE WHEN minimum_quantity = 0 THEN quantity ELSE quantity / minimum_quantity END ASC')
-            ->limit(6)
-            ->get()
-            ->map(function (object $stock): array {
-                $quantity = (float) $stock->quantity;
-                $minimum = (float) $stock->minimum_quantity;
-                $level = $minimum > 0
-                    ? min(100, (int) round(($quantity / $minimum) * 100))
-                    : ($quantity > 0 ? 100 : 0);
-                $state = $quantity <= 0 ? 'critical' : ($quantity <= $minimum ? 'low' : 'good');
-
-                return [
-                    'name' => $stock->name,
-                    'quantity' => $quantity,
-                    'unit' => $stock->unit,
-                    'level' => $level,
-                    'state' => $state,
-                ];
-            });
-
         $recentActivities = $this->recentActivities();
-
-        $this->shareSidebarShift($request);
 
         return view('dashboard', [
             'menuCount' => $menuCount,
             'availableMenuCount' => $availableMenuCount,
             'employeeCount' => $employeeCount,
+            'employeeSummary' => $employeeSummary,
             'todayAttendance' => $todayAttendance,
-            'todayAttendanceRate' => $employeeCount > 0 ? (int) round(($todayAttendance / $employeeCount) * 100) : 0,
+            'todayAttendanceRate' => $employeeCount > 0 ? min(100, (int) round(($todayAttendance / $employeeCount) * 100)) : 0,
             'lowStockCount' => $lowStockCount,
+            'stockSummary' => $stockSummary,
+            'payrollSummary' => $payrollSummary,
+            'payrollMonthLabel' => $payrollMonth->locale('id')->translatedFormat('F Y'),
             'attendanceDays' => $attendanceDays,
-            'attendanceAverage' => (int) round($attendanceAverage),
-            'attendanceChange' => (int) round($attendanceChange),
-            'attendancePath' => $attendancePath,
-            'attendancePoints' => $attendancePoints,
             'weekStart' => $weekStart,
             'today' => $today,
-            'stockItems' => $stockItems,
             'recentActivities' => $recentActivities,
             'greeting' => match (true) {
                 now()->hour < 11 => 'pagi',
@@ -142,6 +120,18 @@ class DashboardController extends Controller
                 default => 'malam',
             },
         ]);
+    }
+
+    private function activeEmployeeAttendances(): Builder
+    {
+        return DB::table('attendances')
+            ->join('users', 'users.id', '=', 'attendances.user_id')
+            ->leftJoin('employee_profiles', 'employee_profiles.user_id', '=', 'users.id')
+            ->where('users.is_admin', false)
+            ->where(function (Builder $query): void {
+                $query->whereNull('employee_profiles.id')
+                    ->orWhere('employee_profiles.employment_status', 'active');
+            });
     }
 
     /**
@@ -210,43 +200,4 @@ class DashboardController extends Controller
         return "{$quantity} {$activity->unit} · {$activity->item_name}";
     }
 
-    private function shareSidebarShift(Request $request): void
-    {
-        $now = now();
-        $currentTime = $now->format('H:i:s');
-
-        $activeShift = DB::table('shifts')
-            ->where('is_active', true)
-            ->where(function (Builder $query) use ($currentTime): void {
-                $query->where(function (Builder $query) use ($currentTime): void {
-                    $query->whereColumn('starts_at', '<=', 'ends_at')
-                        ->whereTime('starts_at', '<=', $currentTime)
-                        ->whereTime('ends_at', '>', $currentTime);
-                })->orWhere(function (Builder $query) use ($currentTime): void {
-                    $query->whereColumn('starts_at', '>', 'ends_at')
-                        ->where(function (Builder $query) use ($currentTime): void {
-                            $query->whereTime('starts_at', '<=', $currentTime)
-                                ->orWhereTime('ends_at', '>', $currentTime);
-                        });
-                });
-            })
-            ->orderBy('sort_order')
-            ->first();
-
-        $assignedCount = $activeShift
-            ? DB::table('attendances')
-                ->where('shift_id', $activeShift->id)
-                ->whereDate('attendance_date', $now->toDateString())
-                ->whereIn('status', ['present', 'late'])
-                ->distinct('user_id')
-                ->count('user_id')
-            : 0;
-
-        $request->attributes->set('sidebarShift', [
-            'name' => $activeShift?->name ?? 'Tidak ada shift aktif',
-            'starts_at' => $activeShift ? substr((string) $activeShift->starts_at, 0, 5) : null,
-            'ends_at' => $activeShift ? substr((string) $activeShift->ends_at, 0, 5) : null,
-            'employee_count' => $assignedCount,
-        ]);
-    }
 }

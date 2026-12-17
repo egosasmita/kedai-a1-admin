@@ -14,15 +14,12 @@
     <main class="login-page">
         <section class="story-panel" aria-label="Cerita Kedai A1">
             <div class="story-top">
-                <span class="established">EKO.NGANJUK — 2039</span>
+                <span class="established">KEDIRI — 2026</span>
             </div>
             <div class="story-copy">
                 <h1>Setiap angka punya cerita,<br>setiap cangkir punya rasa.</h1>
                 <p>Kelola menu, tim, persediaan, dan hari-hari baik Kedai A1 dalam satu ruang kerja yang hangat.</p>
-                <div class="seal" aria-label="Kedai Kopi A1">
-                    <span>A1</span>
-                    <span>KEDAI KOPI</span>
-                </div>
+                <img class="story-logo" src="{{ asset('logokedaia1.png') }}" alt="Logo Kedai Kopi A1">
             </div>
         </section>
 

@@ -3,7 +3,7 @@
 namespace Database\Seeders;
 
 use App\Models\User;
-use Carbon\Carbon;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -12,6 +12,7 @@ class OperationalDemoDataSeeder extends Seeder
 {
     public function run(): void
     {
+        $employeeRoster = EmployeeUserSeeder::roster();
         $this->firstOrCreate(
             'settings',
             ['shop_name' => 'Kedai A1'],
@@ -22,6 +23,7 @@ class OperationalDemoDataSeeder extends Seeder
                 'instagram' => '@kedaia1',
                 'open_hour' => '08:00',
                 'close_hour' => '22:00',
+                'late_fine_per_hour' => 0,
                 'created_at' => now(),
                 'updated_at' => now(),
             ],
@@ -43,9 +45,10 @@ class OperationalDemoDataSeeder extends Seeder
             ['user_id' => $employee->id],
             [
                 'employee_number' => 'A1-DUMMY-001',
+                'whatsapp_phone' => $employeeRoster[0]['whatsapp_phone'],
                 'position' => 'Barista',
-                'hired_at' => today()->subYear()->toDateString(),
-                'base_salary' => 3500000,
+                'hired_at' => $employeeRoster[0]['hired_at'],
+                'base_salary' => $employeeRoster[0]['base_salary'],
                 'employment_status' => 'active',
                 'notes' => 'Profil contoh untuk data awal.',
                 'created_at' => now(),
@@ -53,23 +56,100 @@ class OperationalDemoDataSeeder extends Seeder
             ],
         );
 
-        $shifts = [];
-        foreach ([
-            ['name' => 'Shift Pagi', 'starts_at' => '07:00:00', 'ends_at' => '15:00:00', 'sort_order' => 1],
-            ['name' => 'Shift Siang', 'starts_at' => '11:00:00', 'ends_at' => '19:00:00', 'sort_order' => 2],
-            ['name' => 'Shift Sore', 'starts_at' => '15:00:00', 'ends_at' => '23:00:00', 'sort_order' => 3],
-        ] as $shift) {
-            $shifts[$shift['name']] = $this->firstOrCreate(
-                'shifts',
-                ['name' => $shift['name']],
-                [...$shift, 'is_active' => true, 'created_at' => now(), 'updated_at' => now()],
-            )->id;
+        $employeeIds = [$employee->id];
+        foreach (array_slice($employeeRoster, 1) as $index => $employeeData) {
+            $additionalEmployee = User::query()
+                ->where('email', $employeeData['email'])
+                ->where('is_admin', false)
+                ->first();
+
+            if ($additionalEmployee === null) {
+                throw new RuntimeException('Run EmployeeUserSeeder before OperationalDemoDataSeeder.');
+            }
+
+            $employeeIds[] = $additionalEmployee->id;
+            $this->firstOrCreate(
+                'employee_profiles',
+                ['user_id' => $additionalEmployee->id],
+                [
+                    'employee_number' => sprintf('A1-SEED-%03d', $index + 2),
+                    'whatsapp_phone' => $employeeData['whatsapp_phone'],
+                    'hired_at' => $employeeData['hired_at'],
+                    'position' => 'Karyawan',
+                    'base_salary' => $employeeData['base_salary'],
+                    'employment_status' => 'active',
+                    'notes' => 'Profil contoh untuk data awal.',
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ],
+            );
         }
 
-        DB::table('employee_profiles')
-            ->where('user_id', $employee->id)
-            ->whereNull('shift_id')
-            ->update(['shift_id' => $shifts['Shift Pagi'], 'updated_at' => now()]);
+        foreach ($employeeRoster as $index => $employeeData) {
+            DB::table('employee_profiles')
+                ->where('user_id', $employeeIds[$index])
+                ->update([
+                    'whatsapp_phone' => $employeeData['whatsapp_phone'],
+                    'hired_at' => $employeeData['hired_at'],
+                    'base_salary' => $employeeData['base_salary'],
+                    'updated_at' => now(),
+                ]);
+        }
+
+        $shifts = [];
+        foreach ([
+            ['name' => 'Shift Pagi', 'starts_at' => '07:00:00', 'ends_at' => '17:00:00', 'sort_order' => 1],
+            ['name' => 'Shift Sore', 'starts_at' => '17:00:00', 'ends_at' => '01:00:00', 'sort_order' => 2],
+        ] as $shift) {
+            $existingShift = DB::table('shifts')->where('name', $shift['name'])->first();
+            if ($existingShift === null) {
+                $shifts[$shift['name']] = DB::table('shifts')->insertGetId([
+                    ...$shift,
+                    'is_active' => true,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            } else {
+                DB::table('shifts')->where('id', $existingShift->id)->update([
+                    ...$shift,
+                    'is_active' => true,
+                    'updated_at' => now(),
+                ]);
+                $shifts[$shift['name']] = (int) $existingShift->id;
+            }
+        }
+
+        $shiftIds = array_values($shifts);
+        DB::table('shifts')
+            ->whereNotIn('id', $shiftIds)
+            ->where('is_active', true)
+            ->update(['is_active' => false, 'updated_at' => now()]);
+
+        $shiftCounts = array_fill_keys($shiftIds, 0);
+        foreach (DB::table('employee_profiles')
+            ->whereIn('shift_id', $shiftIds)
+            ->select('shift_id')
+            ->selectRaw('COUNT(*) as employee_count')
+            ->groupBy('shift_id')
+            ->get() as $shiftCount) {
+            $shiftCounts[(int) $shiftCount->shift_id] = (int) $shiftCount->employee_count;
+        }
+
+        $profilesNeedingActiveShift = DB::table('employee_profiles')
+            ->where(function (Builder $query) use ($shiftIds): void {
+                $query->whereNull('shift_id')
+                    ->orWhereNotIn('shift_id', $shiftIds);
+            })
+            ->orderBy('user_id')
+            ->get(['user_id']);
+
+        foreach ($profilesNeedingActiveShift as $profile) {
+            $targetShiftId = (int) array_search(min($shiftCounts), $shiftCounts, true);
+            DB::table('employee_profiles')
+                ->where('user_id', $profile->user_id)
+                ->update(['shift_id' => $targetShiftId, 'updated_at' => now()]);
+            $shiftCounts[$targetShiftId]++;
+        }
 
         foreach ([
             ['sku' => 'DUMMY-BEAN-001', 'name' => 'Biji kopi house blend', 'unit' => 'kg', 'quantity' => 8, 'minimum_quantity' => 2, 'unit_cost' => 180000],
@@ -162,29 +242,14 @@ class OperationalDemoDataSeeder extends Seeder
             DB::table('menu_ingredients')->insertOrIgnore($recipeRows);
         }
 
+        DB::table('attendances')
+            ->where('user_id', $employee->id)
+            ->where('notes', 'Data dummy absensi.')
+            ->delete();
+
         $profile = DB::table('employee_profiles')->where('user_id', $employee->id)->first();
-        $attendanceDates = $this->sampleAttendanceDates();
-
-        foreach ($attendanceDates as $index => $date) {
-            $lateMinutes = $index === 2 ? 12 : 0;
-            $checkIn = $date->copy()->setTime($lateMinutes > 0 ? 7 : 6, $lateMinutes > 0 ? 12 : 55);
-
-            DB::table('attendances')->insertOrIgnore([
-                'user_id' => $employee->id,
-                'shift_id' => $shifts['Shift Pagi'],
-                'attendance_date' => $date->toDateString(),
-                'check_in_at' => $checkIn,
-                'check_out_at' => $date->copy()->setTime(15, 5),
-                'status' => $lateMinutes > 0 ? 'late' : 'present',
-                'late_minutes' => $lateMinutes,
-                'notes' => 'Data dummy absensi.',
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-        }
-
-        $start = now()->startOfMonth();
-        $end = now()->endOfMonth();
+        $start = now()->startOfMonth()->subMonthNoOverflow();
+        $end = $start->copy()->endOfMonth();
         $period = $this->firstOrCreate(
             'payroll_periods',
             ['starts_on' => $start->toDateString(), 'ends_on' => $end->toDateString()],
@@ -208,15 +273,33 @@ class OperationalDemoDataSeeder extends Seeder
             ->whereBetween('attendance_date', [$start->toDateString(), $end->toDateString()])
             ->where('status', 'late')
             ->count();
+        $absenceDays = DB::table('attendances')
+            ->where('user_id', $employee->id)
+            ->whereBetween('attendance_date', [$start->toDateString(), $end->toDateString()])
+            ->where('status', 'absent')
+            ->count();
+        $lateHours = DB::table('attendances')
+            ->where('user_id', $employee->id)
+            ->whereBetween('attendance_date', [$start->toDateString(), $end->toDateString()])
+            ->where('status', 'late')
+            ->pluck('late_minutes')
+            ->sum(fn ($minutes): int => (int) ceil(max(0, (int) $minutes) / 60));
+        $dailyRate = (float) $profile->base_salary / $start->daysInMonth;
+        $absenceDeduction = min((float) $profile->base_salary, round($dailyRate * $absenceDays, 2));
+        $lateDeduction = round($lateHours * (float) (DB::table('settings')->value('late_fine_per_hour') ?? 0), 2);
         $allowance = 150000;
         $bonus = 100000;
-        $deduction = 50000;
+        $manualDeduction = 50000;
+        $deduction = $absenceDeduction + $lateDeduction + $manualDeduction;
         $payroll = $this->firstOrCreate(
             'payrolls',
             ['payroll_period_id' => $period->id, 'user_id' => $employee->id],
             [
                 'attendance_days' => $attendanceDays,
                 'late_count' => $lateCount,
+                'absence_days' => $absenceDays,
+                'absence_deduction' => $absenceDeduction,
+                'late_deduction' => $lateDeduction,
                 'overtime_hours' => 0,
                 'base_salary' => $profile->base_salary,
                 'overtime_amount' => 0,
@@ -234,7 +317,7 @@ class OperationalDemoDataSeeder extends Seeder
         foreach ([
             ['type' => 'allowance', 'label' => 'Tunjangan transport', 'amount' => $allowance],
             ['type' => 'bonus', 'label' => 'Bonus kinerja', 'amount' => $bonus],
-            ['type' => 'deduction', 'label' => 'Potongan keterlambatan', 'amount' => $deduction],
+            ['type' => 'deduction', 'label' => 'Potongan manual', 'amount' => $manualDeduction],
         ] as $item) {
             $this->firstOrCreate(
                 'payroll_items',
@@ -267,22 +350,4 @@ class OperationalDemoDataSeeder extends Seeder
         return $record;
     }
 
-    /**
-     * @return list<Carbon>
-     */
-    private function sampleAttendanceDates(): array
-    {
-        $dates = [];
-        $date = today()->startOfMonth();
-
-        while ($date->lessThanOrEqualTo(today()) && count($dates) < 5) {
-            if (! $date->isWeekend()) {
-                $dates[] = $date->copy();
-            }
-
-            $date->addDay();
-        }
-
-        return $dates;
-    }
 }

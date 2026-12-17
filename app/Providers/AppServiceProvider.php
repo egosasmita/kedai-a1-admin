@@ -2,7 +2,10 @@
 
 namespace App\Providers;
 
+use App\Services\SidebarShiftService;
+use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\View\View as ViewInstance;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -19,6 +22,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        View::composer('components.admin.sidebar', function (ViewInstance $view): void {
+            $view->with('shift', app(SidebarShiftService::class)->current());
+        });
     }
 }

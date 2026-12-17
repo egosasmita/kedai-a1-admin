@@ -35,6 +35,7 @@ class MigrationCompatibilityTest extends TestCase
             'name',
             'category_id',
             'description',
+            'cost_price',
             'price',
             'image_url',
             'is_available',
@@ -55,6 +56,7 @@ class MigrationCompatibilityTest extends TestCase
             'menu_ingredients' => ['menu_id', 'stock_item_id', 'quantity_per_serving'],
             'payroll_periods' => ['name', 'starts_on', 'ends_on', 'status', 'processed_by'],
             'payrolls' => ['payroll_period_id', 'user_id', 'attendance_days', 'overtime_hours', 'base_salary', 'deductions', 'net_pay', 'status'],
+            'settings' => ['shop_name', 'late_fine_per_hour'],
             'payroll_items' => ['payroll_id', 'type', 'label', 'amount'],
             'payroll_payments' => ['payroll_id', 'processed_by', 'amount', 'method', 'paid_at'],
         ];

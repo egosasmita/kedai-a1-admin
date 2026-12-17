@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Menu;
+use App\Services\SupabaseMenuImageStorage;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -127,8 +128,8 @@ class MenuController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:160'],
             'category_id' => ['required', 'integer', 'exists:categories,id'],
-            'tag' => ['nullable', 'string', 'max:50'],
             'description' => ['nullable', 'string', 'max:5000'],
+            'cost_price' => ['required', 'numeric', 'gte:0', 'max:9999999999.99'],
             'price' => ['required', 'numeric', 'gt:0', 'max:9999999999.99'],
             'discount_price' => ['nullable', 'numeric', 'gt:0', 'lt:price', 'required_with:discount_end_time'],
             'discount_end_time' => ['nullable', 'date', 'after:now', 'required_with:discount_price'],
@@ -161,8 +162,8 @@ class MenuController extends Controller
             'category_id' => $validated['category_id'],
             'name' => $validated['name'],
             'description' => $validated['description'] ?? '',
+            'cost_price' => $validated['cost_price'],
             'price' => $validated['price'],
-            'tag' => filled($validated['tag'] ?? null) ? Str::upper(trim($validated['tag'])) : null,
             'discount_price' => $validated['discount_price'] ?? null,
             'discount_end_time' => $validated['discount_end_time'] ?? null,
             'is_available' => $validated['is_available'],
@@ -192,18 +193,18 @@ class MenuController extends Controller
             return null;
         }
 
-        $path = $image->store('menus', 'public');
-
-        if (! is_string($path) || $path === '') {
-            throw new \RuntimeException('Foto menu gagal disimpan. Periksa izin folder penyimpanan.');
-        }
-
-        return $path;
+        return app(SupabaseMenuImageStorage::class)->upload($image);
     }
 
     private function deleteStoredImage(?string $path): void
     {
-        if ($path !== null && str_starts_with($path, 'menus/')) {
+        if ($path === null) {
+            return;
+        }
+
+        if (Str::startsWith($path, ['http://', 'https://'])) {
+            app(SupabaseMenuImageStorage::class)->delete($path);
+        } elseif (str_starts_with($path, 'menus/')) {
             Storage::disk('public')->delete($path);
         }
     }

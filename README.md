@@ -57,3 +57,11 @@ If you discover a security vulnerability within Laravel, please send an e-mail t
 ## License
 
 The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+
+## Supabase menu image storage
+
+Menu photos are uploaded from the authenticated Laravel admin to Supabase Storage. Configure `SUPABASE_URL` with the project URL (without `/rest/v1/`), `SUPABASE_STORAGE_BUCKET` with the exact bucket ID, and `SUPABASE_SECRET_KEY` in the server's `.env`. Never expose or commit the secret key. `SUPABASE_STORAGE_BUCKET` defaults to `Kedai_A1`, matching the configured bucket ID.
+
+For images to load on a public menu website, make the bucket public. Remove public `INSERT` and `UPDATE` policies; the Laravel backend uses the server-only secret key for uploads, while the admin login protects the upload routes. Public reads are appropriate for menu photos.
+
+New menu photos are saved as public Supabase URLs in `menus.image_url`. To move existing local menu photos, first preview the count with `php artisan menus:move-images-to-supabase --dry-run`, then run `php artisan menus:move-images-to-supabase`. The other website must read `image_url` and use that URL as its image source.

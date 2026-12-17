@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f7f2df">
     <title>@yield('page-title', 'Dashboard') - Kedai A1</title>
-    @vite('resources/css/dashboard.css')
+    @vite(['resources/css/dashboard.css', 'resources/js/app.js'])
 </head>
 <body class="admin-app">
     <x-admin.sidebar :active="trim($__env->yieldContent('active', 'dashboard'))" />

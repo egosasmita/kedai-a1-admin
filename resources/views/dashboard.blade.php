@@ -1,131 +1,195 @@
 @extends('layouts.admin')
 
 @section('page-title', 'Dashboard')
-@section('page-subtitle', 'Ringkasan operasional Kedai A1 hari ini')
+@section('page-subtitle', 'Selamat '.$greeting.', '.explode(' ', trim(auth()->user()->name))[0].'. Berikut kondisi operasional kedai hari ini.')
 @section('active', 'dashboard')
 
 @section('content')
-    <section class="dashboard-welcome">
-        <div>
-            <h2>Selamat {{ $greeting }}, {{ explode(' ', trim(auth()->user()->name))[0] }}.</h2>
-            <p>Ringkasan operasional berdasarkan data Kedai A1.</p>
-        </div>
-        <div class="welcome-actions">
-            <a class="button button-light" href="#stock-health">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 8 9 5 9-5M3 8v9l9 5 9-5V8M12 13v9"/></svg>
-                Lihat stok
-            </a>
-            <a class="button button-primary" href="{{ route('admin.menus.create') }}">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                Tambah menu
-            </a>
-        </div>
-    </section>
+    <div class="ops-dashboard">
+        <section class="stats-grid ops-dashboard-stats" aria-label="Ringkasan operasional">
+            <x-admin.stat-card
+                label="Menu tersedia"
+                :value="number_format((int) $availableMenuCount, 0, ',', '.')"
+                :detail="'dari '.number_format((int) $menuCount, 0, ',', '.').' menu terdaftar'"
+                icon="grid"
+            />
+            <x-admin.stat-card
+                label="Karyawan aktif"
+                :value="number_format((int) $employeeCount, 0, ',', '.')"
+                detail="Karyawan masih bekerja"
+                icon="users"
+            />
+            <x-admin.stat-card
+                label="Kehadiran hari ini"
+                :value="$employeeCount > 0 ? $todayAttendance.' / '.$employeeCount : '—'"
+                :detail="$employeeCount > 0 ? $todayAttendanceRate.'% dari karyawan aktif' : 'Belum ada karyawan aktif'"
+                icon="calendar"
+            />
+            <x-admin.stat-card
+                class="ops-stock-stat"
+                label="Stok menipis"
+                :value="number_format((int) $lowStockCount, 0, ',', '.')"
+                detail="Bahan di bawah minimum"
+                icon="warning"
+            />
+        </section>
 
-    <section class="stats-grid" aria-label="Ringkasan operasional">
-        <x-admin.stat-card label="Total Menu" :value="$menuCount" :detail="$availableMenuCount.' tersedia'" icon="grid" />
-        <x-admin.stat-card label="Total Karyawan" :value="$employeeCount" detail="Akun karyawan aktif" icon="users" />
-        <x-admin.stat-card label="Absensi Hari Ini" :value="$todayAttendance" :detail="$todayAttendanceRate.'% dari karyawan'" icon="calendar" />
-        <x-admin.stat-card label="Stok Menipis" :value="$lowStockCount" detail="Perlu tindakan" icon="warning" :dark="true" />
-    </section>
+        <section class="ops-attention" aria-labelledby="ops-attention-title">
+            <div class="ops-attention-heading">
+                <h2 id="ops-attention-title">Perlu perhatian</h2>
+                <span class="ops-priority-badge">
+                    {{ $lowStockCount > 0 ? $lowStockCount.' prioritas' : 'Semua terkendali' }}
+                </span>
+            </div>
+            <div class="ops-attention-items">
+                <article class="ops-attention-item">
+                    <span class="ops-attention-icon is-warning" aria-hidden="true">!</span>
+                    <div>
+                        <strong>
+                            @if ($lowStockCount > 0)
+                                {{ $lowStockCount }} bahan baku di bawah stok minimum
+                            @else
+                                Stok bahan baku aman
+                            @endif
+                        </strong>
+                        <p>
+                            @if ($lowStockCount > 0)
+                                Periksa jumlah dan catat penambahan stok.
+                            @else
+                                Tidak ada bahan aktif di bawah batas minimum.
+                            @endif
+                        </p>
+                    </div>
+                </article>
+                <article class="ops-attention-item">
+                    <span class="ops-attention-icon" aria-hidden="true">Rp</span>
+                    <div>
+                        <strong>Penggajian {{ $payrollMonthLabel }}</strong>
+                        <p>
+                            @if ((int) $payrollSummary->employee_count === 0)
+                                Periode ini belum diproses.
+                            @elseif ($payrollSummary->pending_count > 0)
+                                {{ number_format((int) $payrollSummary->pending_count, 0, ',', '.') }} dari {{ number_format((int) $payrollSummary->employee_count, 0, ',', '.') }} pembayaran belum tercatat.
+                            @else
+                                Semua pembayaran periode ini sudah tercatat.
+                            @endif
+                        </p>
+                    </div>
+                </article>
+            </div>
+        </section>
 
-    <section class="dashboard-grid dashboard-grid-attendance">
-        <article class="dashboard-card attendance-card attendance-card-featured" id="absensi">
-            <div class="card-heading">
-                <div>
-                    <h2>Absensi 7 hari</h2>
-                    <p>{{ $weekStart->format('d M') }} — {{ $today->format('d M Y') }}</p>
+        <section class="ops-dashboard-main-grid">
+            <article class="dashboard-card ops-attendance-card" aria-labelledby="attendance-chart-title">
+                <div class="ops-card-heading">
+                    <div>
+                        <h2 id="attendance-chart-title">Kehadiran 7 hari terakhir</h2>
+                        <p>{{ $weekStart->locale('id')->translatedFormat('j F') }}–{{ $today->locale('id')->translatedFormat('j F Y') }} · Jumlah karyawan hadir</p>
+                    </div>
+                    <span class="ops-soft-badge">Hari ini: {{ $todayAttendance }} hadir</span>
                 </div>
-                <a class="text-link" href="#absensi">Detail <span aria-hidden="true">→</span></a>
-            </div>
 
-            <div class="attendance-summary">
-                <strong>{{ $employeeCount > 0 ? $attendanceAverage.'%' : '—' }}</strong>
-                @if ($employeeCount > 0)
-                    <span class="trend-badge"><span aria-hidden="true">•</span> {{ $attendanceChange > 0 ? '+' : '' }}{{ $attendanceChange }}% vs 7 hari lalu</span>
-                @endif
-            </div>
-
-            <svg class="attendance-chart" viewBox="0 0 500 170" role="img" aria-label="Grafik kehadiran tujuh hari terakhir">
-                <path class="chart-gridline" d="M8 42H492M8 96H492M8 150H492"/>
-                @if ($employeeCount > 0)
-                    <path class="attendance-line" d="{{ $attendancePath }}"/>
-                    @foreach ($attendancePoints as $point)
-                        <circle class="chart-point" cx="{{ $point['x'] }}" cy="{{ $point['y'] }}" r="4"/>
-                    @endforeach
-                @endif
-            </svg>
-            <div class="chart-days" aria-hidden="true">
-                @foreach ($attendanceDays as $day)
-                    <span>{{ $day['label'] }}</span>
-                @endforeach
-            </div>
-        </article>
-    </section>
-
-    <section class="dashboard-grid dashboard-grid-support">
-        <article class="dashboard-card stock-card" id="stock-health">
-            <div class="card-heading">
-                <div>
-                    <h2>Kesehatan stok</h2>
-                    <p>Persediaan dibanding batas minimum</p>
-                </div>
-                <a class="text-link" href="#stock-health">Total {{ $lowStockCount }} perlu restok <span aria-hidden="true">→</span></a>
-            </div>
-
-            <div class="stock-chart" role="img" aria-label="Persediaan enam bahan terdekat dengan batas minimum">
-                @forelse ($stockItems as $stock)
-                    <div class="stock-column">
-                        <span class="stock-percent {{ $stock['state'] }}">{{ $stock['level'] }}%</span>
-                        <div class="stock-track">
-                            <span class="stock-fill {{ $stock['state'] }}" style="height: {{ $stock['level'] }}%"></span>
+                <div class="ops-attendance-chart" role="img" aria-label="Jumlah karyawan hadir selama tujuh hari terakhir">
+                    @foreach ($attendanceDays as $day)
+                        <div class="ops-attendance-day">
+                            <span class="ops-attendance-count">{{ $day['present'] }}</span>
+                            <div class="ops-attendance-track">
+                                <span
+                                    class="ops-attendance-bar {{ $day['date']->isToday() ? 'is-today' : '' }}"
+                                    style="height: {{ $day['rate'] }}%"
+                                ></span>
+                            </div>
+                            <span class="ops-attendance-label">{{ $day['label'] }}</span>
                         </div>
-                        <span class="stock-name" title="{{ $stock['name'] }}">{{ \Illuminate\Support\Str::limit($stock['name'], 12) }}</span>
-                        <span class="stock-quantity">{{ rtrim(rtrim(number_format($stock['quantity'], 3, ',', '.'), '0'), ',') }} {{ $stock['unit'] }}</span>
-                    </div>
-                @empty
-                    <p class="dashboard-empty">Belum ada data bahan baku.</p>
-                @endforelse
-            </div>
-        </article>
-
-        <article class="dashboard-card activity-card" id="recent-activity">
-            <div class="card-heading activity-heading">
-                <div>
-                    <h2>Aktivitas terbaru</h2>
-                    <p>Absensi dan transaksi stok terbaru</p>
+                    @endforeach
                 </div>
-                <a class="text-link" href="#absensi">Buka absensi <span aria-hidden="true">→</span></a>
-            </div>
-            <div class="activity-list">
-                @forelse ($recentActivities as $activity)
-                    <div class="activity-row">
-                        <time datetime="{{ $activity['time']->toIso8601String() }}">{{ $activity['time']->isToday() ? $activity['time']->format('H.i') : $activity['time']->format('d.m') }}</time>
-                        <span class="employee-avatar">{{ mb_strtoupper(mb_substr($activity['actor'], 0, 1)) }}</span>
-                        <span class="employee-info"><strong>{{ $activity['actor'] }}</strong><small>{{ $activity['detail'] }}</small></span>
-                        <span class="activity-status {{ $activity['status_class'] }}"><i></i> {{ $activity['status'] }}</span>
-                    </div>
-                @empty
-                    <p class="dashboard-empty activity-empty">Belum ada aktivitas absensi atau stok.</p>
-                @endforelse
-            </div>
-        </article>
-    </section>
+                @if ($employeeCount === 0)
+                    <p class="ops-chart-note">Belum ada karyawan aktif untuk ditampilkan.</p>
+                @endif
+            </article>
 
-    <section class="dashboard-grid dashboard-grid-quick">
-        <article class="dashboard-card quick-card">
-            <div class="card-heading">
-                <div>
-                    <h2>Aksi cepat</h2>
-                    <p>Jalan pintas operasional</p>
+            <article class="dashboard-card ops-activity-card" aria-labelledby="recent-activity-title">
+                <div class="ops-card-heading">
+                    <div>
+                        <h2 id="recent-activity-title">Aktivitas terbaru</h2>
+                        <p>Catatan absensi dan pergerakan stok</p>
+                    </div>
+                    <span class="ops-soft-badge">Terkini</span>
                 </div>
-            </div>
-            <div class="quick-actions">
-                <a class="quick-action" href="{{ route('admin.menus.create') }}"><span class="quick-icon">+</span>Tambah menu</a>
-                <a class="quick-action" href="#stock-health"><span class="quick-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 8 9 5 9-5M3 8v9l9 5 9-5V8M12 13v9"/></svg></span>Lihat stok</a>
-                <a class="quick-action" href="#recent-activity"><span class="quick-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9 12.2 11 14l4-4"/></svg></span>Aktivitas terbaru</a>
-                <a class="quick-action" href="#absensi"><span class="quick-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="2"/><path d="M9 7h6M9 11h6M9 15h2"/></svg></span>Rekap absensi</a>
-            </div>
-        </article>
-    </section>
+                <div class="ops-activity-list">
+                    @forelse ($recentActivities as $activity)
+                        <div class="ops-activity-row">
+                            <time datetime="{{ $activity['time']->toIso8601String() }}">
+                                {{ $activity['time']->isToday() ? $activity['time']->format('H.i') : $activity['time']->format('d.m') }}
+                            </time>
+                            <span class="ops-activity-dot {{ $activity['status_class'] }}" aria-hidden="true"></span>
+                            <div>
+                                <strong>{{ $activity['status'] }} · {{ $activity['actor'] }}</strong>
+                                <small>{{ $activity['detail'] }}</small>
+                            </div>
+                        </div>
+                    @empty
+                        <p class="ops-dashboard-empty">Belum ada aktivitas absensi atau stok.</p>
+                    @endforelse
+                </div>
+            </article>
+        </section>
+
+        <section class="ops-dashboard-summary-grid">
+            <article class="dashboard-card ops-inventory-card" aria-labelledby="inventory-summary-title">
+                <div class="ops-card-heading">
+                    <div>
+                        <h2 id="inventory-summary-title">Ringkasan persediaan</h2>
+                        <p>Kondisi bahan baku saat ini</p>
+                    </div>
+                </div>
+                <div class="ops-inventory-total">
+                    <strong>{{ number_format((int) $stockSummary->item_count, 0, ',', '.') }}</strong>
+                    <span>bahan baku aktif</span>
+                </div>
+                @php
+                    $safeStockPercent = $stockSummary->item_count > 0
+                        ? round(($stockSummary->safe_stock_count / $stockSummary->item_count) * 100, 2)
+                        : 0;
+                    $lowStockPercent = $stockSummary->item_count > 0
+                        ? round(($stockSummary->low_stock_count / $stockSummary->item_count) * 100, 2)
+                        : 0;
+                @endphp
+                <div class="ops-stock-meter {{ (int) $stockSummary->item_count === 0 ? 'is-empty' : '' }}" role="img" aria-label="{{ $stockSummary->safe_stock_count }} stok aman dan {{ $stockSummary->low_stock_count }} stok menipis">
+                    <span class="is-safe" style="width: {{ $safeStockPercent }}%"></span>
+                    <span class="is-low" style="width: {{ $lowStockPercent }}%"></span>
+                </div>
+                <div class="ops-stock-legend">
+                    <span><i class="is-safe"></i>{{ number_format((int) $stockSummary->safe_stock_count, 0, ',', '.') }} stok aman</span>
+                    <span><i class="is-low"></i>{{ number_format((int) $stockSummary->low_stock_count, 0, ',', '.') }} stok menipis</span>
+                </div>
+                <div class="ops-inventory-value">
+                    <span>Nilai persediaan</span>
+                    <strong>Rp {{ number_format((float) $stockSummary->stock_value, 0, ',', '.') }}</strong>
+                    <small>Berdasarkan biaya satuan</small>
+                </div>
+            </article>
+
+            <article class="dashboard-card ops-payroll-card" aria-labelledby="payroll-summary-title">
+                <div class="ops-card-heading">
+                    <div>
+                        <h2 id="payroll-summary-title">Ringkasan penggajian</h2>
+                        <p>Total gaji bersih · {{ number_format((int) $payrollSummary->employee_count, 0, ',', '.') }} karyawan</p>
+                    </div>
+                    <span class="ops-payroll-period">{{ $payrollMonthLabel }}</span>
+                </div>
+                <strong class="ops-payroll-total">Rp {{ number_format((float) $payrollSummary->net_total, 0, ',', '.') }}</strong>
+                <div class="ops-payroll-breakdown">
+                    <div><span>Gaji pokok</span><strong>Rp {{ number_format((float) $payrollSummary->base_total, 0, ',', '.') }}</strong></div>
+                    <div><span>Tambahan & lembur</span><strong>+ Rp {{ number_format((float) $payrollSummary->additions_total, 0, ',', '.') }}</strong></div>
+                    <div><span>Potongan</span><strong>− Rp {{ number_format((float) $payrollSummary->deductions_total, 0, ',', '.') }}</strong></div>
+                </div>
+            </article>
+        </section>
+
+        <footer class="ops-dashboard-footer">
+            <span>Ringkasan operasional berdasarkan data terbaru.</span>
+            <span>Kedai A1 / Operasional</span>
+        </footer>
+    </div>
 @endsection

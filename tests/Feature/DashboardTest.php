@@ -103,19 +103,58 @@ class DashboardTest extends TestCase
             'created_at' => now(),
             'updated_at' => now(),
         ]);
+        $payrollPeriodId = DB::table('payroll_periods')->insertGetId([
+            'name' => today()->locale('id')->translatedFormat('F Y'),
+            'starts_on' => today()->startOfMonth()->toDateString(),
+            'ends_on' => today()->endOfMonth()->toDateString(),
+            'status' => 'calculated',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('payrolls')->insert([
+            'payroll_period_id' => $payrollPeriodId,
+            'user_id' => $employee->id,
+            'base_salary' => 3500000,
+            'overtime_amount' => 100000,
+            'allowances' => 200000,
+            'bonus' => 0,
+            'deductions' => 100000,
+            'net_pay' => 3700000,
+            'status' => 'ready',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
 
         $this->actingAs($admin)
             ->get(route('dashboard'))
             ->assertOk()
-            ->assertSee('Total Menu')
-            ->assertSee('1 tersedia')
-            ->assertSee('Total Karyawan')
-            ->assertSee('Stok Menipis')
-            ->assertSee('Susu segar')
+            ->assertSee('Menu tersedia')
+            ->assertSee('dari 2 menu terdaftar')
+            ->assertSee('Karyawan aktif')
+            ->assertSee('1 / 1')
+            ->assertSee('Perlu perhatian')
+            ->assertSee('1 bahan baku di bawah stok minimum')
+            ->assertSee('Kehadiran 7 hari terakhir')
+            ->assertSee('Aktivitas terbaru')
+            ->assertSee('Ringkasan persediaan')
+            ->assertSee('Rp 36.000')
+            ->assertSee('Ringkasan penggajian')
+            ->assertSee('Rp 3.700.000')
+            ->assertSee('Rp 300.000')
+            ->assertDontSee('Lihat stok')
+            ->assertDontSee('Lihat rincian & status pembayaran', false)
             ->assertSee('Shift Siang')
             ->assertSee('Ayu Lestari')
             ->assertSee('Stok masuk')
-            ->assertSeeInOrder(['Absensi 7 hari', 'Kesehatan stok', 'Aktivitas terbaru', 'Aksi cepat']);
+            ->assertSeeInOrder(['Menu tersedia', 'Perlu perhatian', 'Kehadiran 7 hari terakhir', 'Aktivitas terbaru', 'Ringkasan persediaan', 'Ringkasan penggajian'])
+            ->assertDontSee('sidebar-scroll-button')
+            ->assertDontSee('Aksi cepat')
+            ->assertDontSee('Buka absensi');
+
+        $this->get(route('admin.stock.index'))
+            ->assertOk()
+            ->assertSee('Shift Siang')
+            ->assertSee('1 karyawan bertugas');
     }
 
     public function test_dashboard_handles_empty_operational_data_without_fabricating_activity(): void
@@ -125,8 +164,9 @@ class DashboardTest extends TestCase
         $this->actingAs($admin)
             ->get(route('dashboard'))
             ->assertOk()
-            ->assertSee('Belum ada data bahan baku.')
+            ->assertSee('Stok bahan baku aman')
             ->assertSee('Belum ada aktivitas absensi atau stok.')
+            ->assertSee('Periode ini belum diproses.')
             ->assertSee('Tidak ada shift aktif')
             ->assertSee('0 karyawan bertugas');
     }

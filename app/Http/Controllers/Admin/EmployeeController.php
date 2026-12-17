@@ -47,6 +47,7 @@ class EmployeeController extends Controller
                 'users.email',
                 'users.created_at as account_created_at',
                 'employee_profiles.employee_number',
+                'employee_profiles.whatsapp_phone',
                 'employee_profiles.position',
                 'employee_profiles.hired_at',
                 'employee_profiles.base_salary',
@@ -61,21 +62,15 @@ class EmployeeController extends Controller
             ->paginate(8)
             ->withQueryString();
 
-        $counts = DB::table('users')
-            ->leftJoin('employee_profiles', 'employee_profiles.user_id', '=', 'users.id')
-            ->where('users.is_admin', false)
-            ->selectRaw("
-                COUNT(*) as total,
-                SUM(CASE WHEN employee_profiles.id IS NULL OR employment_status = 'active' THEN 1 ELSE 0 END) as active,
-                SUM(CASE WHEN employment_status = 'inactive' THEN 1 ELSE 0 END) as inactive,
-                SUM(CASE WHEN employment_status = 'resigned' THEN 1 ELSE 0 END) as resigned
-            ")
-            ->first();
-
         return view('admin.employees.index', [
             'employees' => $employees,
-            'counts' => $counts,
-            'shifts' => DB::table('shifts')->where('is_active', true)->orderBy('sort_order')->get(),
+            'shifts' => DB::table('shifts')
+                ->where(function (Builder $query): void {
+                    $query->where('is_active', true)
+                        ->orWhereIn('id', DB::table('employee_profiles')->whereNotNull('shift_id')->select('shift_id'));
+                })
+                ->orderBy('sort_order')
+                ->get(),
         ]);
     }
 
@@ -86,6 +81,7 @@ class EmployeeController extends Controller
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'string', 'min:12', 'confirmed'],
             'employee_number' => ['nullable', 'string', 'max:30', 'unique:employee_profiles,employee_number'],
+            'whatsapp_phone' => ['nullable', 'string', 'max:20', 'regex:/^(?:\+?62|0)[0-9\s().-]{7,16}$/'],
             'position' => ['required', 'string', 'max:100'],
             'shift_id' => ['required', 'integer', Rule::exists('shifts', 'id')->where(fn (Builder $query) => $query->where('is_active', true))],
             'hired_at' => ['nullable', 'date', 'before_or_equal:today'],
@@ -103,6 +99,9 @@ class EmployeeController extends Controller
             DB::table('employee_profiles')->insert([
                 'user_id' => $user->id,
                 'employee_number' => filled($validated['employee_number'] ?? null) ? trim($validated['employee_number']) : null,
+                'whatsapp_phone' => filled($validated['whatsapp_phone'] ?? null)
+                    ? preg_replace('/\D+/', '', $validated['whatsapp_phone'])
+                    : null,
                 'position' => trim($validated['position']),
                 'shift_id' => $validated['shift_id'],
                 'hired_at' => $validated['hired_at'] ?? null,
@@ -137,5 +136,60 @@ class EmployeeController extends Controller
         ]);
 
         return redirect()->route('admin.employees.index')->with('status', 'Shift tetap karyawan berhasil diperbarui.');
+    }
+
+    public function update(Request $request, int $userId): RedirectResponse
+    {
+        $employee = User::query()->whereKey($userId)->where('is_admin', false)->firstOrFail();
+        $currentShiftId = DB::table('employee_profiles')->where('user_id', $userId)->value('shift_id');
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($employee->id)],
+            'password' => ['nullable', 'string', 'min:12', 'confirmed'],
+            'employee_number' => ['nullable', 'string', 'max:30', Rule::unique('employee_profiles', 'employee_number')->ignore($userId, 'user_id')],
+            'whatsapp_phone' => ['nullable', 'string', 'max:20', 'regex:/^(?:\+?62|0)[0-9\s().-]{7,16}$/'],
+            'position' => ['required', 'string', 'max:100'],
+            'shift_id' => [
+                'required',
+                'integer',
+                Rule::exists('shifts', 'id')->where(function (Builder $query) use ($currentShiftId): void {
+                    $query->where('is_active', true)->orWhere('id', $currentShiftId);
+                }),
+            ],
+            'hired_at' => ['nullable', 'date', 'before_or_equal:today'],
+            'base_salary' => ['required', 'numeric', 'min:0', 'max:9999999999.99'],
+            'employment_status' => ['required', Rule::in(['active', 'inactive', 'resigned'])],
+        ]);
+
+        DB::transaction(function () use ($employee, $validated, $userId): void {
+            $userValues = [
+                'name' => trim($validated['name']),
+                'email' => mb_strtolower(trim($validated['email'])),
+            ];
+            if (filled($validated['password'] ?? null)) {
+                $userValues['password'] = $validated['password'];
+            }
+            $employee->forceFill($userValues)->save();
+
+            DB::table('employee_profiles')->updateOrInsert(
+                ['user_id' => $userId],
+                [
+                    'employee_number' => filled($validated['employee_number'] ?? null) ? trim($validated['employee_number']) : null,
+                    'whatsapp_phone' => filled($validated['whatsapp_phone'] ?? null)
+                        ? preg_replace('/\D+/', '', $validated['whatsapp_phone'])
+                        : null,
+                    'position' => trim($validated['position']),
+                    'shift_id' => $validated['shift_id'],
+                    'hired_at' => $validated['hired_at'] ?? null,
+                    'base_salary' => $validated['base_salary'],
+                    'employment_status' => $validated['employment_status'],
+                    'updated_at' => now(),
+                    'created_at' => DB::table('employee_profiles')->where('user_id', $userId)->value('created_at') ?? now(),
+                ],
+            );
+        });
+
+        return redirect()->route('admin.employees.index')
+            ->with('status', 'Data karyawan berhasil diperbarui.');
     }
 }
